@@ -1014,6 +1014,7 @@ html[data-theme="crepuscolo"] {
 <div id="app" class="app" aria-live="polite"></div>
 <nav class="tabbar" id="tabbar" role="tablist" aria-label="Sezioni"></nav>
 <div id="toast" role="status" hidden></div>
+<script src="sync.js"></script>
 <script>
 /* =================================================================
    Der Wortschatzkasten — applicazione completa, JavaScript puro.
@@ -1060,6 +1061,9 @@ var PUSH_SERVER_URL = "https://wortschatz-push.federico-margherit9.workers.dev";
 // Chiave pubblica VAPID (la coppia privata sta solo sul server).
 var VAPID_PUBLIC_KEY = "BLn1Fdl04Z_i2hPtOAp2toc3icB2vt1e0MmOf3M7gg-j5XnrRMZXxMXxpEfxR_-B5eu5rKWw2ombG0AdwSr8evE";
 var MAX_REMINDERS = 8;
+// Indirizzo del server di sincronizzazione con Deutschkasten. Finché è vuoto la voce «Sincronizzazione» non compare.
+var SYNC_URL = "";
+var sync = null;
 
 /* ---------------- utilità ---------------- */
 
@@ -1694,7 +1698,7 @@ function doImport() {
   if (!Object.keys(sel).some(function (k) { return sel[k]; })) { toast("Scegli almeno una categoria."); return; }
   idbPut("preimport", buildBackup(all)).then(function () { return true; }, function () { return false; })
     .then(function (safe) {
-      if (safe) { bkMeta.preImportAt = Date.now(); saveBkMeta(); }
+      if (safe) { bkMeta.preImportAt = Date.now(); bkMeta.preSync = false; saveBkMeta(); }
       else if (mode === "replace") { toast("Non riesco a salvare la copia di sicurezza: uso «Unisci»."); mode = "merge"; }
       applyBackup(data, mode, sel);
       imp = null;
@@ -1706,8 +1710,10 @@ function undoImport() {
   idbGet("preimport").then(function (d) {
     if (!d) { toast("Nessun ripristino da annullare."); return; }
     var all = {}; BK_CATS.forEach(function (c) { all[c.id] = true; });
+    // se la copia era di prima del collegamento, torno indietro solo qui: l'altra app non cambia
+    if (bkMeta.preSync && sync) sync.leave();
     applyBackup(d, "replace", all);
-    bkMeta.preImportAt = 0; saveBkMeta(); idbPut("preimport", null).catch(function () {});
+    bkMeta.preImportAt = 0; bkMeta.preSync = false; saveBkMeta(); idbPut("preimport", null).catch(function () {});
     applyTheme(); openSettings(); render();
     toast("Ripristino annullato.");
   }).catch(function () { toast("Non riesco a leggere la copia di sicurezza."); });
@@ -1776,6 +1782,8 @@ function openSettings() {
     '<button class="pick ' + (p.audio ? "on" : "") + '" data-act="setaudio" data-v="1">Attiva</button>' +
     '<button class="pick ' + (!p.audio ? "on" : "") + '" data-act="setaudio" data-v="0">Disattiva</button></div>' +
     '<p style="font-size:12.5px;color:var(--ink-3);margin:8px 0 0">Usa la voce di sistema del telefono: se manca il tedesco, il pulsante resta silenzioso.</p></div>';
+
+  if (sync && sync.row()) h += '<div style="margin-bottom:10px">' + sync.row() + "</div>";
 
   // --- ripasso e parole nuove ---
   var a = p.autoNew;
@@ -1895,6 +1903,7 @@ save("prefs"); save("hist"); save("time");
 function save(key) {
   lsSet(LS[key], store[key]);
   if (key === "stats") syncSwState();
+  if (sync) sync.changed(key);
 }
 
 /* ---------------- dati derivati ---------------- */
@@ -3043,6 +3052,7 @@ var ACTIONS = {
       '<button class="btn" style="background:var(--err);border-color:var(--err);color:#fff" data-act="reallywipe">Cancella tutto</button></div>');
   },
   reallywipe: function () {
+    if (sync) sync.leave();              // si cancella qui, non nell'altra app
     store.custom = []; store.topics = []; store.flags = {}; store.deleted = [];
     store.overrides = {}; store.srs = {}; store.stats = { streak: 0, lastDay: null, total: 0, byDay: {} };
     ["custom", "topics", "flags", "deleted", "overrides", "srs", "stats"].forEach(save);
@@ -3423,6 +3433,26 @@ function loadVocab(manual) {
       if (manual) toast("Nessuna connessione: sto usando la copia salvata.");
     });
 }
+
+/* ---------------- sincronizzazione con Deutschkasten (sync.js) ---------------- */
+
+// i dati arrivati dall'altra app non devono interrompere un ripasso, un esercizio o la scrittura
+function refreshAfterSync() {
+  var a = document.activeElement, writing = a && el("app").contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
+  if (writing || (state.tab === "ripasso" && rv) || (state.tab === "quiz" && qz && qz.q)) { renderTabs(); return; }
+  var y = window.scrollY;
+  render(); window.scrollTo(0, y);
+}
+sync = window.WKSync ? window.WKSync.start({
+  url: SYNC_URL, name: "wk_sync", lang: function () { return "it"; }, store: store,
+  read: function (p) { if (p === "time") flushTime(); return lsGet(LS[p], store[p]); },
+  write: function (p) { save(p); },
+  refresh: refreshAfterSync,
+  backup: function () {
+    return idbPut("preimport", buildBackup(BK_CATS.map(function (c) { return c.id; }))).then(function () { bkMeta.preImportAt = Date.now(); bkMeta.preSync = true; saveBkMeta(); });
+  },
+  actions: ACTIONS, openSheet: openSheet, closeSheet: closeSheet, sheet: function () { return sheetEl; }, toast: toast, esc: esc
+}) : null;
 
 /* ---------------- avvio ---------------- */
 

@@ -1,7 +1,7 @@
 /* Wortschatzkasten — service worker: cache dell'app + notifiche */
 
-const CACHE_NAME = "wortschatzkasten-shell-v4";
-const SHELL_FILES = ["./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png"];
+const CACHE_NAME = "wortschatzkasten-shell-v5";
+const SHELL_FILES = ["./index.html", "./sync.js", "./manifest.json", "./icon-192.png", "./icon-512.png"];
 const TITLE = "Der Wortschatzkasten";
 
 /* ------------------------------ cache ------------------------------ */
