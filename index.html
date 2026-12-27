@@ -1055,12 +1055,11 @@ var LS = {
   time: "wk_time"
 };
 
-// --- notifiche programmate (vedi GUIDA-NOTIFICHE.md) ---
-// Indirizzo del server notifiche (Cloudflare Worker). Quello della classe accetta solo il sito della classe:
-// qui resta vuoto, e la voce «Notifiche programmate» non compare.
-var PUSH_SERVER_URL = "";
+// --- notifiche programmate ---
+// Indirizzo del server notifiche in comune con Deutschkasten (lì in push/worker.js), non quello della classe. Sul computer si prova con un server locale.
+var PUSH_SERVER_URL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? "http://" + location.hostname + ":8791" : "https://kasten-push.davide-zuccolo09.workers.dev";
 // Chiave pubblica VAPID (la coppia privata sta solo sul server).
-var VAPID_PUBLIC_KEY = "";
+var VAPID_PUBLIC_KEY = "BK-L2LQrnGymN21YHaRhJqtXhiO-Snry9pN2OtDA8tUmsYCXv0DA-N_ucKGD9MF1ri4XKQp2DhMkvBl-5Tqq4wY";
 var MAX_REMINDERS = 8;
 // Il lessico è quello della classe: si legge da lì, senza mai scriverci. vocab-data.json qui accanto è la riserva.
 var CLASS_VOCAB = "https://federicomargherit9.github.io/wortschatzkasten/vocab-data.json";
@@ -3143,9 +3142,9 @@ function b64uToUint8(s) {
 function pushPost(path, body) {
   return fetch(PUSH_SERVER_URL.replace(/\/+$/, "") + path, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
-  }).then(function (r) {
+  }).catch(function () { throw new Error("nessuna connessione."); }).then(function (r) {
     return r.json().catch(function () { return {}; }).then(function (j) {
-      if (!r.ok) throw new Error(j.error || ("errore " + r.status));
+      if (!r.ok) throw new Error(j.error === "wait" ? "aspetta qualche secondo." : "il server non risponde, riprova tra poco.");
       return j;
     });
   });
@@ -3175,9 +3174,10 @@ function notifReady() {
 }
 function notifSummary() {
   var n = store.notif;
-  if (!n.reminders.length) return n.enabled ? "nessuna ancora" : "disattivate";
+  if (!notifReady()) return "disattivate";
+  if (!n.reminders.length) return "nessuna ancora";
   var on = n.reminders.filter(function (r) { return r.on !== false; }).length;
-  return n.enabled ? plural(on, "attiva", "attive") : "disattivate";
+  return plural(on, "attiva", "attive");
 }
 function notifProblem() {
   if (!pushSupported()) {
@@ -3185,7 +3185,7 @@ function notifProblem() {
       ? "Su iPhone le notifiche funzionano solo dall'app installata: tocca Condividi → «Aggiungi alla schermata Home», poi apri il Kasten dalla sua icona (serve iOS 16.4 o più recente)."
       : "Questo browser non supporta le notifiche programmate. Prova con Chrome su Android, oppure con l'app installata su iPhone.";
   }
-  if (!PUSH_SERVER_URL) return "Il server delle notifiche non è ancora collegato: segui GUIDA-NOTIFICHE.md e poi scrivi il suo indirizzo in PUSH_SERVER_URL dentro index.html.";
+  if (!PUSH_SERVER_URL) return "Il server delle notifiche non è collegato: manca il suo indirizzo in PUSH_SERVER_URL dentro index.html.";
   if (Notification.permission === "denied") return "Le notifiche sono bloccate per quest'app. Riattivale dalle impostazioni del telefono (Notifiche → Wortschatzkasten) e riapri questa schermata.";
   return "";
 }
@@ -3198,7 +3198,7 @@ function openNotifs() {
   h += '<p class="notif-intro">Un promemoria ogni giorno all\'ora che scegli. Valgono solo per questo telefono: ognuno imposta le sue.</p>';
   if (prob) {
     h += '<div class="notif-note">' + esc(prob) + "</div>";
-  } else if (!n.enabled) {
+  } else if (!notifReady()) {          // spente, oppure permesso tolto dal telefono
     h += '<button class="btn block" data-act="notifenable" style="margin-bottom:12px">Attiva le notifiche su questo telefono</button>';
   } else {
     h += '<div class="notif-on"><span>Notifiche attive<small>su questo telefono</small></span><span style="display:flex;gap:6px">' +
@@ -3254,6 +3254,7 @@ Object.assign(ACTIONS, {
     // il permesso va chiesto subito dopo il tocco (iPhone lo richiede)
     Notification.requestPermission().then(function (perm) {
       if (perm !== "granted") { toast("Permesso non concesso."); openNotifs(); return; }
+      toast("Un momento, le sto attivando…");
       store.notif.enabled = true; save("notif");
       return syncNotifs().then(function () { toast("Notifiche attivate."); openNotifs(); });
     }).catch(function (err) {

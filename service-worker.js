@@ -1,6 +1,6 @@
 /* Wortschatzkasten — service worker: cache dell'app + notifiche */
 
-const CACHE_NAME = "wortschatzkasten-shell-v5";
+const CACHE_NAME = "wortschatzkasten-shell-v6";
 const SHELL_FILES = ["./index.html", "./sync.js", "./manifest.json", "./icon-192.png", "./icon-512.png"];
 const TITLE = "Der Wortschatzkasten";
 
@@ -172,6 +172,7 @@ async function handlePush(event) {
     icon: "icon-192.png",
     badge: "icon-192.png",
     tag: data.id || "wk",
+    renotify: true,                    // suona anche se quella di ieri è ancora nella tendina
     data: { url: "#ripasso" },
   });
 }
