@@ -1056,13 +1056,16 @@ var LS = {
 };
 
 // --- notifiche programmate (vedi GUIDA-NOTIFICHE.md) ---
-// Indirizzo del server notifiche (Cloudflare Worker). Finché è vuoto la sezione Notifiche spiega cosa manca.
-var PUSH_SERVER_URL = "https://wortschatz-push.federico-margherit9.workers.dev";
+// Indirizzo del server notifiche (Cloudflare Worker). Quello della classe accetta solo il sito della classe:
+// qui resta vuoto, e la voce «Notifiche programmate» non compare.
+var PUSH_SERVER_URL = "";
 // Chiave pubblica VAPID (la coppia privata sta solo sul server).
-var VAPID_PUBLIC_KEY = "BLn1Fdl04Z_i2hPtOAp2toc3icB2vt1e0MmOf3M7gg-j5XnrRMZXxMXxpEfxR_-B5eu5rKWw2ombG0AdwSr8evE";
+var VAPID_PUBLIC_KEY = "";
 var MAX_REMINDERS = 8;
+// Il lessico è quello della classe: si legge da lì, senza mai scriverci. vocab-data.json qui accanto è la riserva.
+var CLASS_VOCAB = "https://federicomargherit9.github.io/wortschatzkasten/vocab-data.json";
 // Indirizzo del server di sincronizzazione con Deutschkasten. Finché è vuoto la voce «Sincronizzazione» non compare.
-var SYNC_URL = "";
+var SYNC_URL = "https://kasten-sync.davide-zuccolo09.workers.dev";
 var sync = null;
 
 /* ---------------- utilità ---------------- */
@@ -2697,9 +2700,9 @@ function viewProgressi() {
     '<span><i style="background:var(--line)"></i>da iniziare</span></div>';
 
   h += '<details class="settingsbox" id="settingsBox"' + (state.settingsOpen ? " open" : "") + '>' +
-    '<summary><span>Impostazioni e dati</span><small>notifiche, tema, backup, parole nuove</small></summary><div class="settingsbox-body">';
+    '<summary><span>Impostazioni e dati</span><small>' + (PUSH_SERVER_URL ? "notifiche, " : "") + 'tema, backup, parole nuove</small></summary><div class="settingsbox-body">';
   h += '<div class="subh">Per te</div>';
-  h += '<button class="rowlink" data-act="notifs"><span>Notifiche programmate</span><small>' + notifSummary() + "</small></button>";
+  if (PUSH_SERVER_URL) h += '<button class="rowlink" data-act="notifs"><span>Notifiche programmate</span><small>' + notifSummary() + "</small></button>";
   h += '<button class="rowlink" data-act="settings"><span>Tema, backup e parole nuove</span><small>aspetto, backup, ripasso</small></button>';
   h += '<div class="subh">Lessico e dati</div>';
   h += '<button class="rowlink" data-act="checkupdate"><span>Controlla aggiornamenti del lessico</span><small>' +
@@ -3403,9 +3406,16 @@ document.addEventListener("change", function (e) {
 
 /* ---------------- caricamento del lessico ---------------- */
 
-function loadVocab(manual) {
-  fetch("vocab-data.json", { cache: "no-store" })
+function readVocab(url) {
+  return fetch(url, { cache: "no-store" })
     .then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); })
+    .then(function (data) { if (!data || !Array.isArray(data.items) || !data.items.length) throw new Error("vuoto"); return data; });
+}
+
+function loadVocab(manual) {
+  readVocab(CLASS_VOCAB)
+    // la riserva può essere più vecchia dell'ultima copia letta: la uso solo se non ho altro
+    .catch(function (e) { if (db.official.length || lsGet("wk_vocab_cache", null)) throw e; return readVocab("vocab-data.json"); })
     .then(function (data) {
       var before = db.official.length;
       db.official = data.items || [];
